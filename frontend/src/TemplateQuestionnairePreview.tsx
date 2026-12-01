@@ -1,3 +1,4 @@
+import { Notice } from "./Notice";
 import React, { useEffect, useMemo, useState } from "react";
 import { Download, FileText, Send } from "lucide-react";
 import { Question, RepeatingGroupForm } from "./ContractCatalog";
@@ -48,10 +49,10 @@ export function TemplateQuestionnairePreview({ schema, answers, change, selected
       {stages.length > 0 && <p className="contract-stage-lock-setting">После подтверждённого сохранения ответы этапа станут доступны только для просмотра. Предпросмотр не фиксирует реальные этапы.</p>}
       {published && stages.length > 0 && <section className="contract-stage-unlock-list"><h3>Этапы договоров сотрудников</h3>{lockedDrafts.length ? lockedDrafts.map((draft: any) => <article key={draft.id}><b>{draft.title} · {draft.owner}</b>{draft.stage_progress.filter((stage: any) => stage.state === "COMPLETED").map((stage: any) => <div key={stage.id}><span>{stage.name}</span><button type="button" className="secondary" disabled={busy} onClick={() => void unlockStage(draft.id, stage.id)}>Разблокировать для исправления</button></div>)}</article>) : <p>Завершённых этапов пока нет.</p>}</section>}
       {steps.length > 1 && <nav className="questionnaire-steps" aria-label="Разделы анкеты">{steps.map((step, index) => <button key={step.name} type="button" className={index === sectionIndex ? "active" : ""} aria-current={index === sectionIndex ? "step" : undefined} onClick={() => setSectionIndex(index)}>{index + 1}. {step.name}</button>)}</nav>}
-      {displayError && <div className="platform-error" role="alert">{displayError}</div>}
+      {displayError && <Notice kind="error">{displayError}</Notice>}
       {publicationCheck?.errors?.length > 0 && !published && <div className="platform-error" role="alert"><b>Ошибки конфигурации</b><ul>{publicationCheck.errors.map((message: string, index: number) => <li key={index}>{message}</li>)}</ul></div>}
       {publicationCheck?.warnings?.length > 0 && <div className="template-publication-warnings" role="status"><b>Предупреждения</b><p>Они не мешают публикации шаблона.</p><ul>{publicationCheck.warnings.map((message: string, index: number) => <li key={index}>{message}</li>)}</ul></div>}
-      {notice && <div className="platform-success" role="status">{notice}</div>}
+      {notice && <Notice kind="success">{notice}</Notice>}
       {Object.entries(errors).some(([, message]) => !!message) && <div className="platform-error" role="alert"><b>Проверьте ответы:</b><ul>{Object.entries(errors).filter(([, message]) => !!message).map(([key, message]) => <li key={key}><b>{fields.find((field: any) => field.field_key === key)?.label || groups.find((group: any) => group.group_key === key)?.name || key}</b>: {message}</li>)}</ul></div>}
       <div className="dynamic-form" data-tour="tpl-preview-questionnaire">
         {current ? <fieldset key={current.name}><legend>{current.name}</legend>

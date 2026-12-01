@@ -1,3 +1,4 @@
+import { Notice } from "./Notice";
 import React, { useCallback, useEffect, useState } from 'react';
 import './contract-administration.css';
 
@@ -61,7 +62,7 @@ export function ContractAdministration({ api }: { api: Api }) {
     <div className="contract-admin-tabs" role="tablist" aria-label="Разделы управления">
       {([['contracts', 'Договоры'], ['users', 'Пользователи'], ['events', 'История действий']] as const).map(([key, title]) => <button key={key} role="tab" aria-selected={tab === key} className={tab === key ? 'active' : ''} onClick={() => changeTab(key)}>{title}</button>)}
     </div>
-    {error && <p className="contract-admin-error" role="alert">{error}</p>}{notice && <p className="contract-admin-notice" role="status">{notice}</p>}
+    {error && <Notice kind="error">{error}</Notice>}{notice && <Notice kind="success">{notice}</Notice>}
     {detail ? <section className="contract-admin-detail">
       <button className="contract-admin-back" onClick={() => setDetail(null)}>← К списку</button>
       <div className="contract-admin-detail-header"><div><p className="contract-admin-eyebrow">Договор · {detail.id}</p><h2>{detail.title}</h2><p>{detail.owner.full_name} · {detail.owner.external_id} · {detail.template.name}</p></div><span className="contract-admin-badge">{label[detail.status] || detail.status}</span></div>

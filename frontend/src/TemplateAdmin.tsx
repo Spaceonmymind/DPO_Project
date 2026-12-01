@@ -1,3 +1,4 @@
+import { Notice } from "./Notice";
 import "./selection-panel.css";
 import "./template-workspace.css";
 import React, { FormEvent, useEffect, useMemo, useRef, useState } from "react";
@@ -1334,14 +1335,10 @@ function TemplateBuilder({ api, downloadFile }: { api: Api; downloadFile?: (path
         </div>
       </header>
       {error && stage !== 6 && (
-        <div className="platform-error" role="alert">
-          {error}
-        </div>
+        <Notice kind="error">{error}</Notice>
       )}
       {notice && stage !== 6 && (
-        <div className="platform-success" role="status">
-          {notice}
-        </div>
+        <Notice kind="success">{notice}</Notice>
       )}
       <section className="template-layout">
         <aside className="template-catalog">

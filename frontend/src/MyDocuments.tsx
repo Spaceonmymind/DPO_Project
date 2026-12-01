@@ -1,3 +1,4 @@
+import { Notice } from "./Notice";
 import React, { useEffect, useState } from "react";
 import { Copy, Download, FileText, FolderOpen, Pencil, RefreshCw, Trash2 } from "lucide-react";
 
@@ -50,8 +51,8 @@ export function MyDocuments({ api, go }: { api: Api; go: (path: string) => void 
   }
   return <div className="page documents-page">
     <header className="pagehead"><div><p>МОЁ РАБОЧЕЕ ПРОСТРАНСТВО</p><h1>Мои документы</h1><span>Черновики анкет и сформированные договоры доступны только вам.</span></div><button className="primary" onClick={() => go("/contracts")}>Создать договор</button></header>
-    {error && <div className="platform-error" role="alert">{error}</div>}
-    {notice && <div className="platform-success" role="status">{notice}</div>}
+    {error && <Notice kind="error">{error}</Notice>}
+    {notice && <Notice kind="success">{notice}</Notice>}
     {items.length ? <section className="documents-list"><header><span>Документ</span><span>Статус</span><span>Действия</span></header>{items.map((item,index) => <article data-tour={index===0?"documents-row":undefined} key={`${item.kind}-${item.id}`}>
       <FileText aria-hidden="true"/><span><b>{item.title || item.product_name || item.template_name}</b><small>Создан {new Date(item.created_at).toLocaleString("ru-RU", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", "")}</small></span>
       <em className={item.generated ? "ready" : "draft"}>{item.generated ? "Сформирован" : "Черновик"}</em>

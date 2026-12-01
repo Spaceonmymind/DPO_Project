@@ -1,3 +1,4 @@
+import { Notice } from "./Notice";
 import React, { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import "./contract-choice-options.css";
 import "./contract-questionnaire-steps.css";
@@ -369,14 +370,10 @@ export function ContractCatalog({ api, go, manager = false }: { api: Api; go?: (
           <nav className="questionnaire-steps" data-tour="q-steps" aria-label={lockingStages ? "Этапы договора" : "Разделы анкеты"}>{steps.map((step, index) => <button key={step.name} type="button" aria-current={!review && index === stepIndex ? "step" : undefined} className={index === stepIndex && !review ? "active" : ""} disabled={lockingStages && stageState(step.stageId) === "NOT_STARTED"} onClick={() => { if (lockingStages) { setReview(false); setStepIndex(index); setErrors({}); setError(""); return; } if (index < stepIndex) { setReview(false); setStepIndex(index); setErrors({}); setError(""); } else if (index > stepIndex) { for (let n = stepIndex; n < index; n++) { const found = validateStep(steps[n], relevantAnswers, selectedSchema.fields); if (Object.keys(found).length) { setStepIndex(n); setErrors(found); setError("Исправьте поля текущего раздела."); return; } } setStepIndex(index); setErrors({}); setError(""); } else setReview(false); }}>{index + 1}. {step.name}{lockingStages && <small>{stageState(step.stageId) === "COMPLETED" ? <><LockKeyhole size={13}/> Завершён</> : stageState(step.stageId) === "IN_PROGRESS" ? "Заполняется" : "Не начат"}</small>}</button>)}</nav>
         </section>
         {error && (
-          <div className="platform-error" role="alert">
-            {error}
-          </div>
+          <Notice kind="error" scroll={!error.startsWith("Автосохранение")}>{error}</Notice>
         )}
         {notice && (
-          <div className="platform-success" role="status">
-            {notice}
-          </div>
+          <Notice kind="success">{notice}</Notice>
         )}
         {Object.keys(errors).filter((key) => errors[key]).length > 0 && (
           <div className="platform-error" role="alert">
@@ -402,7 +399,7 @@ export function ContractCatalog({ api, go, manager = false }: { api: Api; go?: (
           </div>
         )}
         {stageAction && <ConfirmAction title={stageAction === "generate" ? "Сформировать DOCX" : "Сохранить ответы"} body="После подтверждения ответы текущего этапа будут сохранены и заблокированы для редактирования. Продолжить?" action="Подтвердить" busy={busy} onConfirm={() => void confirmStageAction()} onCancel={() => setStageAction(null)}/>}
-        {generating && <p className="preview-notice" role="status" aria-live="polite"><LoaderCircle className="spin" size={18}/> Формируем документ. Это может занять некоторое время</p>}
+        {generating && <Notice kind="info"><LoaderCircle className="spin" size={18}/> Формируем документ. Это может занять некоторое время</Notice>}
         <form className="dynamic-form" noValidate onSubmit={review ? generate : (event) => { event.preventDefault(); void advance(); }}>
           {review && <section className="answers-review"><h2>Проверьте ответы</h2><p>Платформа сформирует документ из закреплённой версии шаблона. При необходимости вернитесь к анкете.</p>{Object.entries(calculated.errors || {}).map(([key, message]) => <p className="platform-error" role="alert" key={key}>{selectedSchema.fields.find((field: any) => field.field_key === key)?.label || key}: {String(message)}</p>)}{activeFields.map((f:any)=><div key={f.id}><span>{f.label}</span><b>{choiceText(f, f.config?.calculated ? calculated.values[f.field_key] : answers[f.field_key]) || "—"}</b></div>)}{selectedSchema.groups.filter((group:any)=>groupActive(group)).flatMap((group:any)=>(answers[group.group_key] || []).map((row:any,index:number)=><div key={`${group.id}-${row._id || index}`}><span>{group.name} · {index+1}</span><b>{(group.fields || []).map((field:any)=>`${field.label}: ${choiceText(field, row[field.field_key]) || "—"}`).join('; ')}</b></div>))}</section>}
           {!review && <>
@@ -453,9 +450,7 @@ export function ContractCatalog({ api, go, manager = false }: { api: Api; go?: (
         </div>
       </header>
       {error && (
-        <div className="platform-error" role="alert">
-          {error}
-        </div>
+        <Notice kind="error">{error}</Notice>
       )}
       <label className="catalog-search" data-tour="catalog-search">
         <Search size={17} />

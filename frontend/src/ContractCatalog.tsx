@@ -13,6 +13,8 @@ import {
   ArrowUp,
   ArrowDown,
   LockKeyhole,
+  Pencil,
+  LoaderCircle,
 } from "lucide-react";
 import { evaluateCondition, fieldState } from "./conditions";
 import { calculateAnswers } from "./calculations";
@@ -65,6 +67,10 @@ export function ContractCatalog({ api, go, manager = false }: { api: Api; go?: (
     [stageAction, setStageAction] = useState<"save" | "generate" | null>(null),
     [stepIndex, setStepIndex] = useState(0),
     [loading, setLoading] = useState(true);
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [renameTitle, setRenameTitle] = useState("");
+  const [generating, setGenerating] = useState(false);
+  const operationRef = useRef(false);
   const autosaveReady = useRef(false);
   const savedSnapshot = useRef("{}");
   async function load() {
@@ -115,6 +121,8 @@ export function ContractCatalog({ api, go, manager = false }: { api: Api; go?: (
     return () => clearTimeout(timer);
   }, [answers, draft]);
   async function run(fn: () => Promise<void>) {
+    if (operationRef.current) return;
+    operationRef.current = true;
     setBusy(true);
     setError("");
     setNotice("");
@@ -125,8 +133,24 @@ export function ContractCatalog({ api, go, manager = false }: { api: Api; go?: (
       setErrors(parsed.fields);
       setError(parsed.message);
     } finally {
+      operationRef.current = false;
       setBusy(false);
     }
+  }
+  function safeDownloadUrl(value: unknown) {
+    const raw = String(value || "");
+    const path = raw.startsWith("/") || /^[a-z][a-z\d+.-]*:/i.test(raw) ? raw : raw.startsWith("api/v1/") ? `/${raw}` : `/api/v1/${raw}`;
+    const resolved = new URL(path, window.location.origin);
+    if (resolved.origin !== window.location.origin || !/^\/api\/v1\/generated-documents\/[^/]+\/download$/.test(resolved.pathname) || resolved.search || resolved.hash) throw new Error("Сервер вернул недопустимую ссылку на документ.");
+    return resolved.href;
+  }
+  async function downloadGenerated(result: any) {
+    const response = await fetch(safeDownloadUrl(result.download_url), { credentials: "same-origin" });
+    if (!response.ok) throw new Error("Не удалось скачать сформированный DOCX. Повторите скачивание.");
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    try { const link = window.document.createElement("a"); link.href = url; link.download = result.filename || "Договор.docx"; window.document.body.appendChild(link); link.click(); link.remove(); }
+    finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
   }
   async function begin(template_id: string) {
     await run(async () =>
@@ -200,11 +224,13 @@ export function ContractCatalog({ api, go, manager = false }: { api: Api; go?: (
     else if (validate()) setReview(true);
   }
   async function confirmStageAction() {
+    if (operationRef.current) return;
     const action = stageAction;
     setStageAction(null);
     if (!action || !draft || !currentStep?.stageId) return;
     if (currentStageState === "IN_PROGRESS" && !checkCurrentStep()) return;
-    await run(async () => {
+    if (action === "generate") setGenerating(true);
+    try { await run(async () => {
       if (currentStageState === "IN_PROGRESS") {
         const result = await api(`/contract-drafts/${draft.id}/stages/${currentStep.stageId}/complete`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answers }) });
         setDraft((current: any) => ({ ...current, completed_stage_ids: result.completed_stage_ids, stage_progress: result.stage_progress, status: "DRAFT" }));
@@ -215,12 +241,13 @@ export function ContractCatalog({ api, go, manager = false }: { api: Api; go?: (
         let generated;
         try { generated = await api(`/contract-drafts/${draft.id}/generate?stage_id=${encodeURIComponent(currentStep.stageId)}`, { method: "POST" }); }
         catch (e: any) { throw new Error(`Ответы этапа сохранены и заблокированы, но DOCX не сформирован: ${e.message || e}. Повторите формирование без разблокировки.`); }
-        setDocument(generated);
+        setDocument({ ...generated, download_url: safeDownloadUrl(generated.download_url) });
         setDraft((current: any) => ({ ...current, status: generated.status }));
+        await downloadGenerated(generated);
         setNotice("DOCX сформирован. Ответы этапа сохранены и заблокированы.");
         await load();
       } else setNotice("Ответы этапа сохранены и заблокированы.");
-    });
+    }); } finally { setGenerating(false); }
   }
   function validate() {
     const e = Object.assign({}, ...steps.map((step) => validateStep(step, relevantAnswers, selectedSchema.fields)));
@@ -249,8 +276,10 @@ export function ContractCatalog({ api, go, manager = false }: { api: Api; go?: (
   }
   async function generate(e: FormEvent) {
     e.preventDefault();
+    if (operationRef.current) return;
     if (!validate()) return;
-    await run(async () => {
+    setGenerating(true);
+    try { await run(async () => {
       await api(`/contract-drafts/${draft.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -260,10 +289,11 @@ export function ContractCatalog({ api, go, manager = false }: { api: Api; go?: (
       let result = await api(`/contract-drafts/${draft.id}/generate`, {
         method: "POST",
       });
-      setDocument(result);
+      setDocument({ ...result, download_url: safeDownloadUrl(result.download_url) });
+      await downloadGenerated(result);
       setNotice("Договор сформирован.");
       await load();
-    });
+    }); } finally { setGenerating(false); }
   }
   function setItems(g: any, items: any[]) {
     setAnswers({ ...answers, [g.group_key]: items });
@@ -329,7 +359,7 @@ export function ContractCatalog({ api, go, manager = false }: { api: Api; go?: (
         <header className="pagehead" data-tour="q-header">
           <div>
             <p>{draft.template.category}</p>
-            <h1>{draft.title || draft.template.name}</h1>
+            {renameOpen ? <form onSubmit={event => { event.preventDefault(); void run(async () => { const title=renameTitle.trim(); if (!title || title.length>200) throw new Error("Название должно содержать от 1 до 200 символов."); const result=await api(`/contract-drafts/${draft.id}/title`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({title})}); setDraft((current:any)=>({...current,title:result.title})); setRenameOpen(false); }); }}><label>Название договора<input autoFocus maxLength={200} value={renameTitle} onChange={event=>setRenameTitle(event.target.value)} /></label><button className="secondary" disabled={busy}>Сохранить</button><button type="button" className="secondary" onClick={()=>setRenameOpen(false)}>Отмена</button></form> : <h1>{draft.title || draft.template.name} <button type="button" className="icon" aria-label="Изменить название договора" onClick={()=>{setRenameTitle(draft.title || draft.template.name);setRenameOpen(true)}}><Pencil size={16}/></button></h1>}
             <span>Заполните вопросы. Изменения сохраняются автоматически.</span>
           </div>
         </header>
@@ -372,8 +402,9 @@ export function ContractCatalog({ api, go, manager = false }: { api: Api; go?: (
           </div>
         )}
         {stageAction && <ConfirmAction title={stageAction === "generate" ? "Сформировать DOCX" : "Сохранить ответы"} body="После подтверждения ответы текущего этапа будут сохранены и заблокированы для редактирования. Продолжить?" action="Подтвердить" busy={busy} onConfirm={() => void confirmStageAction()} onCancel={() => setStageAction(null)}/>}
+        {generating && <p className="preview-notice" role="status" aria-live="polite"><LoaderCircle className="spin" size={18}/> Формируем документ. Это может занять некоторое время</p>}
         <form className="dynamic-form" noValidate onSubmit={review ? generate : (event) => { event.preventDefault(); void advance(); }}>
-          {review && <section className="answers-review"><h2>Проверьте ответы</h2><p>Платформа сформирует документ из закреплённой версии шаблона. При необходимости вернитесь к анкете.</p>{Object.entries(calculated.errors || {}).map(([key, message]) => <p className="platform-error" role="alert" key={key}>{selectedSchema.fields.find((field: any) => field.field_key === key)?.label || key}: {String(message)}</p>)}{activeFields.map((f:any)=><div key={f.id}><span>{f.label}</span><b>{choiceText(f, answers[f.field_key]) || "—"}</b></div>)}</section>}
+          {review && <section className="answers-review"><h2>Проверьте ответы</h2><p>Платформа сформирует документ из закреплённой версии шаблона. При необходимости вернитесь к анкете.</p>{Object.entries(calculated.errors || {}).map(([key, message]) => <p className="platform-error" role="alert" key={key}>{selectedSchema.fields.find((field: any) => field.field_key === key)?.label || key}: {String(message)}</p>)}{activeFields.map((f:any)=><div key={f.id}><span>{f.label}</span><b>{choiceText(f, f.config?.calculated ? calculated.values[f.field_key] : answers[f.field_key]) || "—"}</b></div>)}{selectedSchema.groups.filter((group:any)=>groupActive(group)).flatMap((group:any)=>(answers[group.group_key] || []).map((row:any,index:number)=><div key={`${group.id}-${row._id || index}`}><span>{group.name} · {index+1}</span><b>{(group.fields || []).map((field:any)=>`${field.label}: ${choiceText(field, row[field.field_key]) || "—"}`).join('; ')}</b></div>))}</section>}
           {!review && <>
           {lockingStages && currentStageState === "COMPLETED" && <p className="platform-success" role="status">Этап завершён. Редактирование ответов заблокировано.</p>}
           {lockingStages && currentStageState === "NOT_STARTED" && <p className="platform-error" role="status">Сначала завершите предыдущий этап.</p>}

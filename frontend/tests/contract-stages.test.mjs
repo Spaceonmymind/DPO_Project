@@ -22,7 +22,7 @@ test("legacy partial draft resumes at second stage and keeps first read only", {
   const server = await createServer({ server: { host: "127.0.0.1", port: 0 }, logLevel: "silent" });await server.listen();
   const browser = await chromium.launch({ executablePath: chromePath, headless: true, args: ["--no-sandbox"] });
   try { const page = await browser.newPage();
-    await page.goto(`${server.resolvedUrls.local[0]}tests/fixtures/contract-stages-employee.html?resumed=1&draft=draft-1`);
+    await page.route("**/api/v1/generated-documents/**", route => route.fulfill({ status: 200, body: "docx" })); await page.goto(`${server.resolvedUrls.local[0]}tests/fixtures/contract-stages-employee.html?resumed=1&draft=draft-1`);
     await page.getByLabel("Вопрос проведения").waitFor();
     assert.equal(await page.getByLabel("Вопрос проведения").isDisabled(),false);
     const nav=page.getByRole("navigation",{name:"Этапы договора"});
@@ -41,7 +41,7 @@ test("stage draft with an earlier DOCX remains in the continue list", { skip: !e
   const browser = await chromium.launch({ executablePath: chromePath, headless: true, args: ["--no-sandbox"] });
   try {
     const page = await browser.newPage();
-    await page.goto(`${server.resolvedUrls.local[0]}tests/fixtures/contract-stages-employee.html?resumed=1`);
+    await page.route("**/api/v1/generated-documents/**", route => route.fulfill({ status: 200, body: "docx" })); await page.goto(`${server.resolvedUrls.local[0]}tests/fixtures/contract-stages-employee.html?resumed=1`);
     assert.match(await page.locator(".saved-drafts .draft-continue").innerText(), /Доступен следующий этап/);
     await page.locator(".saved-drafts .draft-continue").click();
     await page.getByLabel("Вопрос проведения").waitFor();
@@ -84,7 +84,7 @@ test("builder stages filter step 6 and test generation uses selected IDs", { ski
 
 test("employee starts full stage sequence without choosing stages", { skip: !existsSync(chromePath), timeout: 30000 }, async () => {
  const server=await createServer({server:{host:"127.0.0.1",port:0},logLevel:"silent"});await server.listen();const browser=await chromium.launch({executablePath:chromePath,headless:true,args:["--no-sandbox"]});
- try {const page=await browser.newPage();await page.goto(`${server.resolvedUrls.local[0]}tests/fixtures/contract-stages-employee.html`);
+ try {const page=await browser.newPage();await page.route("**/api/v1/generated-documents/**", route => route.fulfill({ status: 200, body: "docx" })); await page.goto(`${server.resolvedUrls.local[0]}tests/fixtures/contract-stages-employee.html`);
  await page.getByRole("button",{name:"Начать заполнение"}).click();await page.getByLabel("Вопрос подготовки").waitFor();
  assert.equal(await page.getByRole("checkbox").count(),0);
  assert.equal(await page.getByRole("button",{name:"Изменить этапы договора"}).count(),0);
@@ -96,7 +96,7 @@ test("employee starts full stage sequence without choosing stages", { skip: !exi
 
 test("employee stage sequence preserves specialist question order", { skip: !existsSync(chromePath), timeout: 30000 }, async () => {
  const server=await createServer({server:{host:"127.0.0.1",port:0},logLevel:"silent"});await server.listen();const browser=await chromium.launch({executablePath:chromePath,headless:true,args:["--no-sandbox"]});
- try {const page=await browser.newPage();await page.goto(`${server.resolvedUrls.local[0]}tests/fixtures/contract-stages-employee.html?ordered=1`);
+ try {const page=await browser.newPage();await page.route("**/api/v1/generated-documents/**", route => route.fulfill({ status: 200, body: "docx" })); await page.goto(`${server.resolvedUrls.local[0]}tests/fixtures/contract-stages-employee.html?ordered=1`);
  await page.getByRole("button",{name:"Начать заполнение"}).click();
  assert.deepEqual((await page.locator(".dynamic-form fieldset > label").allTextContents()).map(text=>text.trim()),["Пятый вопрос","Первый вопрос","Второй вопрос","Четвёртый вопрос"]);
  assert.equal(await page.getByRole("navigation",{name:"Этапы договора"}).getByRole("button",{name:/Проведение/}).isDisabled(),true);
@@ -239,7 +239,7 @@ test("version without source or questionnaire keeps stage manager available", { 
 
 test("employee confirms stages and generates intermediate and final DOCX", { skip: !existsSync(chromePath), timeout: 30000 }, async () => {
  const server=await createServer({server:{host:"127.0.0.1",port:0},logLevel:"silent"});await server.listen();const browser=await chromium.launch({executablePath:chromePath,headless:true,args:["--no-sandbox"]});
- try {const page=await browser.newPage();await page.goto(`${server.resolvedUrls.local[0]}tests/fixtures/contract-stages-employee.html`);
+ try {const page=await browser.newPage();await page.route("**/api/v1/generated-documents/**", route => route.fulfill({ status: 200, body: "docx" })); await page.goto(`${server.resolvedUrls.local[0]}tests/fixtures/contract-stages-employee.html`);
  await page.getByRole("button",{name:"Начать заполнение"}).click();
  await page.getByLabel("Общий вопрос",{exact:true}).fill("Общее");await page.getByLabel("Вопрос подготовки").fill("Подготовлено");
  await page.getByRole("button",{name:"Сформировать DOCX",exact:true}).click();

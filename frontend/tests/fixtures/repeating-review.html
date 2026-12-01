@@ -1,0 +1,9 @@
+<!doctype html><html lang="ru"><body><div id="root"></div><script type="module">
+import React from 'react';import {createRoot} from 'react-dom/client';import {ContractCatalog} from '/src/ContractCatalog.tsx';
+const template={id:'t',name:'Договор',category:'Тест',description:''};
+const group={id:'g',group_key:'services',name:'Услуги',position:1,min_items:0,max_items:5,config:{group:'Данные'},fields:[{id:'kind',field_key:'kind',label:'Тип услуги',field_type:'SINGLE_SELECT',position:1,config:{option_items:[{key:'food',label:'Питание'},{key:'tech',label:'Техника'}]}},{id:'desc',field_key:'desc',label:'Описание',field_type:'TEXT',position:2,config:{}}]};
+const draft={id:'d',title:'Договор',template,schema:{fields:[],repeating_groups:[group],stages:[]},answers:{services:[{_id:'a',kind:{selected:['food'],other_text:''},desc:'Обед'},{_id:'b',kind:{selected:['tech'],other_text:''},desc:'Звук'}]}};
+window.__original=JSON.stringify(draft.answers);window.__currentAnswers=()=>JSON.stringify(draft.answers);window.__sent=[];
+const api=async(path,options={})=>{if(path==='/contract-catalog')return [template];if(path==='/contract-drafts'&&!options.method)return [];if(path==='/contract-drafts'&&options.method==='POST')return draft;if(path==='/contract-drafts/d/autosave'){window.__sent.push(options.body);return draft;}throw Error(path)};
+createRoot(document.getElementById('root')).render(React.createElement(ContractCatalog,{api}));
+</script></body></html>

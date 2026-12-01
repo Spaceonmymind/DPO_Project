@@ -40,6 +40,7 @@ const managerFlow=new URLSearchParams(location.search).has("manager-flow");
 let managedDrafts=managerFlow?[{id:"employee-draft",title:"Договор сотрудника",owner:"petrova",selected_stage_ids:["stage-a"],completed_stage_ids:["stage-a"],stage_progress:[{id:"stage-a",name:"Подготовка",state:"COMPLETED"}],next_stage:{id:"stage-b",name:"Проведение"}}]:[];
 window.__managerActions=[];
 const api=async(path,options={})=>{
+  if(path==="/document-templates/template-1" && options.method==="PATCH") { if(window.__renameFail) throw Error("Не удалось сохранить название"); template.name=JSON.parse(options.body).name; return {...template}; }
   if(path==="/requisite-sets?include_archived=true")return [];
   if(path==="/document-templates")return [template];
   if(path.endsWith("/versions"))return [version];

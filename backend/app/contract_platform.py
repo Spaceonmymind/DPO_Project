@@ -1,6 +1,7 @@
 """Deterministic, non-AI contract-template platform."""
 from __future__ import annotations
 import copy,hashlib,json,re,zipfile,uuid
+import tempfile
 from abc import ABC,abstractmethod
 from datetime import date
 from decimal import Decimal,InvalidOperation
@@ -18,6 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from docx import Document
 from app.conditions import ConditionConfigurationError,ConditionEngine
 from app import choices
+from app.docx_protection import legacy_key,protect_docx
 from app.calculations import CalculationEngine,CalculationError,ValueFormatter
 from app.db import ConditionalDocumentRegion,ContractProduct,ContractProductDraft,ContractProductFieldMapping,ContractProductVariant,ContractProductVersion,ContractStage,DocumentBinding,DocumentDraft,DocumentTemplate,DraftStageEvent,GeneratedDocument,QuestionnaireField,QuestionnaireSchema,RepeatingGroup,RepeatingGroupField,RequisiteSet,SessionLocal,TemplateAuditEvent,TemplateVersion,User,now,settings
 
@@ -61,6 +63,23 @@ def safe_file(value,root_name,checksum):
  if hashlib.sha256(path.read_bytes()).hexdigest()!=checksum: raise HTTPException(409,detail='Нарушена целостность файла')
  return path
 def safe_source(v): return safe_file(v.source_path,'template_sources',v.source_sha256)
+def require_docx_protection_password():
+ password=settings.docx_protection_password
+ try:legacy_key(password)
+ except (ValueError,UnicodeError):raise HTTPException(503,detail='Не настроен корректный пароль защиты DOCX на сервере')
+ return password
+def render_protected_docx(target,password,renderer):
+ # Keep unfinished and unprotected files outside the downloadable storage tree.
+ with tempfile.TemporaryDirectory(prefix='dpo-docx-') as directory:
+  raw=Path(directory)/'rendered.docx';protected=Path(directory)/'protected.docx'
+  renderer(raw)
+  protect_docx(raw,protected,password)
+  # Publish only a fully written protected file, on the same filesystem as target.
+  staging=target.with_name(f'.{uuid.uuid4().hex}.tmp')
+  try:
+   with staging.open('xb') as output:output.write(protected.read_bytes())
+   staging.replace(target)
+  finally:staging.unlink(missing_ok=True)
 def validate_docx(filename,mime,raw):
  if Path(filename).suffix.lower()!='.docx': raise HTTPException(415,detail='Поддерживается только DOCX')
  if mime and mime.lower() not in DOCX_MIMES: raise HTTPException(415,detail='Некорректный MIME-тип DOCX')
@@ -169,6 +188,8 @@ def repeating_field_out(x): return {'id':x.id,'group_id':x.group_id,'field_key':
 def repeating_group_out(x,s): return {'id':x.id,'group_key':x.group_key,'name':x.name,'description':x.description,'min_items':x.min_items,'max_items':x.max_items,'required':x.required,'position':x.position,'config':x.config,'locator':x.locator,'status':x.status,'fields':[repeating_field_out(f) for f in s.query(RepeatingGroupField).filter_by(group_id=x.id).order_by(RepeatingGroupField.position).all()]}
 class CreateTemplate(BaseModel):
  code:str=Field(min_length=2,max_length=80,pattern=r'^[A-Za-z0-9_-]+$'); name:str=Field(min_length=2,max_length=240); category:str=Field(default='Другое',min_length=2,max_length=120); description:str=Field(default='',max_length=2000)
+class RenameTemplate(BaseModel):
+ name:str=Field(min_length=2,max_length=240)
 class FieldPayload(BaseModel):
  field_key:str=Field(min_length=2,max_length=120,pattern=r'^[A-Za-z][A-Za-z0-9_.-]*$'); label:str=Field(min_length=2,max_length=300); field_type:str; required:bool=False; position:int=Field(ge=1); description:str=Field(default='',max_length=1000); group:str=Field(default='Основные сведения',max_length=160); placeholder:str=Field(default='',max_length=300); placeholder_mode:str=Field(default='AUTO',pattern='^(AUTO|HELP|EXAMPLE)$'); stage_ids:list[str]=Field(default_factory=list,max_length=100); validation:dict[str,Any]=Field(default_factory=dict); options:list[str]=Field(default_factory=list,max_length=100); option_items:list[dict[str,Any]]=Field(default_factory=list,max_length=100); allow_other:bool=False; other_required:bool=False; default_value:Any=None; default_source:dict[str,Any]|None=None; visible_when:dict[str,Any]|None=None; required_when:dict[str,Any]|None=None; calculated:bool=False; expression:dict[str,Any]|None=None; text_expression:dict[str,Any]|None=None; precision:int=Field(default=2,ge=0,le=12); rounding:str='HALF_UP'; output_format:str='RAW'; item_config:dict[str,Any]=Field(default_factory=dict); components:list[dict[str,Any]]=Field(default_factory=list,max_length=30); separator:str=Field(default='; ',max_length=20)
 
@@ -1496,6 +1517,7 @@ def build_contract_platform_router(current_dependency:Callable)->APIRouter:
   s.commit(); return {'id':d.id,'status':draft_status(d,s),'answers':d.answers}
  @r.post('/api/v1/contract-drafts/{id}/generate',status_code=201)
  def generate(id:str,stage_id:str|None=None,u=Depends(current_dependency),s:DBS=Depends(db)):
+  password=require_docx_protection_password()
   d=locked_draft(s,id,u); v=s.get(TemplateVersion,d.template_version_id); fields=s.query(QuestionnaireField).filter_by(schema_id=d.questionnaire_schema_id).all(); validate_condition_schema(fields); answers=d.answers or {};stages=version_stages(v.id,s,True);selected=[stage.id for stage in draft_stage_order(d,s)]
   ordered=draft_stage_order(d,s)
   if ordered:
@@ -1509,7 +1531,7 @@ def build_contract_platform_router(current_dependency:Callable)->APIRouter:
   groups=stage_groups(s.query(RepeatingGroup).filter_by(template_version_id=v.id,status='ACTIVE').all(),selected,bool(version_stages(v.id,s))); errors.update(validate_repeating_answers(groups,s,legal_fields,answers,True))
   if errors: raise HTTPException(422,detail={'message':'Заполните обязательные поля','fields':errors})
   bindings=validate_bindings(v,s); regions=validate_regions(v,s,bindings); all_groups=validate_repeating_groups(v,s,bindings,regions); active={x.field_key:x for x in ConditionEngine.active_fields(legal_fields,legal_answers)}; bindings=[x for x in bindings if x.binding_key in active];condition_values=condition_answers(legal_fields,legal_answers); included={x.id for x in regions if stage_applies(x.locator,selected,bool(version_stages(v.id,s))) and ConditionEngine.evaluate(x.include_when,condition_values)};generation_answers={**legal_answers,**{g.group_key:answers[g.group_key] for g in groups if g.group_key in answers}}; _,calculated_values,repeated=calculated_document_values(v.id,s,fields,generation_answers,selected,bool(version_stages(v.id,s))); values=formatted_bindings(bindings,calculated_values,fields); group_fields={x.id:x.fields for x in all_groups}; number=s.query(GeneratedDocument).filter_by(draft_id=d.id).count()+1; root=(Path(settings.storage)/'generated_contracts'/d.id).resolve(); root.mkdir(parents=True,exist_ok=True); target=root/f'{number}.docx'
-  try: render_docx(v,bindings,values,target,regions,included,all_groups,repeated,group_fields)
+  try: render_protected_docx(target,password,lambda path:render_docx(v,bindings,values,path,regions,included,all_groups,repeated,group_fields))
   except (ValueError,IndexError,KeyError,CalculationError) as exc: raise HTTPException(422,detail=f'Не удалось безопасно сформировать DOCX: {exc}')
   raw=target.read_bytes(); g=GeneratedDocument(draft_id=d.id,template_version_id=v.id,generation_number=number,path=str(target),sha256=hashlib.sha256(raw).hexdigest(),mime_type=DOCX_MIME,size=len(raw),created_by_id=u.id); s.add(g)
   if not ordered or target_stage_id==ordered[-1].id:d.status='GENERATED'
@@ -1558,6 +1580,13 @@ def build_contract_platform_router(current_dependency:Callable)->APIRouter:
  @r.get(prefix+'/{tid}')
  def get_template(tid:str,u=Depends(current_dependency),s:DBS=Depends(db)):
   require_manager(u); return template_out(owned_template(tid,u,s),s)
+ @r.patch(prefix+'/{tid}')
+ def rename_template(tid:str,payload:RenameTemplate,u=Depends(current_dependency),s:DBS=Depends(db)):
+  require_manager(u);t=owned_template(tid,u,s);name=payload.name.strip()
+  if len(name)<2:raise HTTPException(422,detail='Название должно содержать от 2 до 240 символов')
+  if t.name!=name:
+   t.name=name;t.updated_at=now();s.add(TemplateAuditEvent(template_id=t.id,actor_id=u.id,event_type='TEMPLATE_RENAMED'));s.commit()
+  return template_out(t,s)
  @r.get(prefix+'/{tid}/versions')
  def versions(tid:str,u=Depends(current_dependency),s:DBS=Depends(db)):
   require_manager(u); owned_template(tid,u,s); return [version_out(x) for x in s.query(TemplateVersion).filter_by(template_id=tid).order_by(TemplateVersion.version_number.desc()).all()]

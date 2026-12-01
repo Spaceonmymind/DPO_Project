@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session as DBS
 from app.conditions import ConditionConfigurationError,ConditionEngine
 from app.calculations import CalculationError
 from app.db import *
-from app.contract_platform import (DOCX_MIME,FIELD_TYPES,calculated_document_values,condition_answers,formatted_bindings,render_docx,safe_file,schema_for,schema_out,validate_active_answers,validate_bindings,validate_condition_schema,validate_regions,validate_repeating_answers,validate_repeating_groups,validated_draft_title)
+from app.contract_platform import (DOCX_MIME,FIELD_TYPES,calculated_document_values,condition_answers,formatted_bindings,render_docx,render_protected_docx,require_docx_protection_password,safe_file,schema_for,schema_out,validate_active_answers,validate_bindings,validate_condition_schema,validate_regions,validate_repeating_answers,validate_repeating_groups,validated_draft_title)
 
 STATES={'SELECTED','NEED_MORE_INFORMATION','NOT_APPLICABLE','MANUAL_REVIEW_REQUIRED','AMBIGUOUS','CONFIGURATION_ERROR'}
 
@@ -317,6 +317,7 @@ def build_contract_product_router(current_dependency):
   d.decision_snapshot=decision;d.updated_at=now();s.commit();return draft_out(d,s)
  @r.post('/api/v1/contract-product-drafts/{id}/generate',status_code=201)
  def generate(id:str,payload:dict|None=None,u=Depends(current_dependency),s:DBS=Depends(db)):
+  password=require_docx_protection_password()
   d=own_product_draft(id,u,s);v=s.get(ContractProductVersion,d.product_version_id);fields=s.query(ContractProductField).filter_by(product_version_id=v.id).all();errors=validate_common(fields,d.common_answers or {},True);decision=resolve(v,s,d.common_answers or {})
   if errors:raise HTTPException(422,detail={'message':'Заполните обязательные сведения','fields':errors})
   if decision['state']!='SELECTED':raise HTTPException(409,detail={'message':decision['reason'],'decision':decision})
@@ -327,7 +328,7 @@ def build_contract_product_router(current_dependency):
   if qerrors:raise HTTPException(422,detail={'message':'Заполните вопросы выбранного варианта','fields':qerrors})
   bindings=validate_bindings(tv,s);regions=validate_regions(tv,s,bindings);groups=validate_repeating_groups(tv,s,bindings,regions);active={x.field_key for x in ConditionEngine.active_fields(qfields,answers)};bindings=[x for x in bindings if x.binding_key in active];legal=condition_answers(qfields,answers);included={x.id for x in regions if ConditionEngine.evaluate(x.include_when,legal)};groups,values,repeated=calculated_document_values(tv.id,s,qfields,answers);formatted=formatted_bindings(bindings,values,qfields);group_fields={x.id:x.fields for x in groups}
   child=DocumentDraft(owner_id=u.id,template_version_id=tv.id,questionnaire_schema_id=schema.id,answers=answers,status='GENERATED');s.add(child);s.flush();root=(Path(settings.storage)/'generated_contracts'/child.id).resolve();root.mkdir(parents=True,exist_ok=True);target=root/'1.docx'
-  try:render_docx(tv,bindings,formatted,target,regions,included,groups,repeated,group_fields)
+  try:render_protected_docx(target,password,lambda path:render_docx(tv,bindings,formatted,path,regions,included,groups,repeated,group_fields))
   except (ValueError,IndexError,KeyError,CalculationError) as exc:s.rollback();raise HTTPException(422,detail=f'Не удалось безопасно сформировать DOCX: {exc}')
   raw=target.read_bytes();number=s.query(GeneratedDocument).filter_by(product_draft_id=d.id).count()+1;g=GeneratedDocument(draft_id=child.id,template_version_id=tv.id,product_draft_id=d.id,product_version_id=v.id,product_variant_id=variant.id,generation_number=number,path=str(target),sha256=hashlib.sha256(raw).hexdigest(),mime_type=DOCX_MIME,size=len(raw),created_by_id=u.id);s.add(g);d.status='GENERATED';d.decision_snapshot=decision;s.commit();return {'id':g.id,'generation_number':number,'variant_name':variant.name,'download_url':f'/api/v1/generated-documents/{g.id}/download'}
  return r

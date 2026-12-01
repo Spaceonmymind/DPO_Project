@@ -154,6 +154,8 @@ function TemplateBuilder({ api, downloadFile }: { api: Api; downloadFile?: (path
   const [operation, setOperation] = useState<TemplateOperation | null>(null);
   const [publicationCheck, setPublicationCheck] = useState<{ errors: string[]; warnings: string[]; tested_current_revision: boolean } | null>(null);
   const [lockedDrafts, setLockedDrafts] = useState<any[]>([]);
+  const [editingTemplateName, setEditingTemplateName] = useState(false);
+  const [templateName, setTemplateName] = useState("");
   const [paneWidths, setPaneWidths] = useState<PaneWidths>(readPaneWidths);
   const [paneAvailable, setPaneAvailable] = useState(0);
   const [requisiteSets, setRequisiteSets] = useState<any[]>([]);
@@ -381,6 +383,7 @@ function TemplateBuilder({ api, downloadFile }: { api: Api; downloadFile?: (path
     }
   }
   async function openTemplate(x: any) {
+    setEditingTemplateName(false);
     setSelected(x);
     setPendingFieldDelete(null);
     setVersion(null);
@@ -1406,7 +1409,7 @@ function TemplateBuilder({ api, downloadFile }: { api: Api; downloadFile?: (path
                       ? "Опубликовано"
                       : "Черновик"}
                   </span>
-                  <h2>{selected.name}</h2>
+                  {editingTemplateName ? <form onSubmit={event => { event.preventDefault(); void run(async () => { const name = templateName.trim(); if (name.length < 2 || name.length > 240) throw new Error("Название должно содержать от 2 до 240 символов"); const saved = await api(`/document-templates/${selected.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) }); setSelected(saved); setTemplates(items => items.map(item => item.id === saved.id ? saved : item)); setEditingTemplateName(false); }); }}><label>Название шаблона<input value={templateName} maxLength={240} onChange={event => setTemplateName(event.target.value)} autoFocus /></label><button type="submit" className="secondary" disabled={busy}>Сохранить</button><button type="button" className="secondary" onClick={() => setEditingTemplateName(false)}>Отмена</button></form> : <h2>{selected.name} <button type="button" className="icon" aria-label="Изменить название шаблона" onClick={() => { setTemplateName(selected.name); setEditingTemplateName(true); }}><Pencil size={16} /></button></h2>}
                   <p>{selected.category}</p>
                 </div>
                 <div className="template-management-actions">

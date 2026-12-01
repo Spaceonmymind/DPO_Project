@@ -10,6 +10,7 @@ class Settings:
  max_upload=int(os.getenv('MAX_UPLOAD_SIZE_MB','20'))*1024*1024
  app_env=os.getenv('APP_ENV','development')
  app_secret_key=os.getenv('APP_SECRET_KEY','development-only-change-me')
+ docx_protection_password=os.getenv('DOCX_PROTECTION_PASSWORD','')
  session_cookie_secure=os.getenv('SESSION_COOKIE_SECURE','false').lower()=='true'
  session_max_age=int(os.getenv('SESSION_MAX_AGE','28800'))
  login_max_attempts=int(os.getenv('LOGIN_MAX_ATTEMPTS','5'))

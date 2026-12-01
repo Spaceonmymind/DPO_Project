@@ -15,6 +15,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 
 os.environ['DATABASE_URL'] = 'sqlite:///' + tempfile.mktemp(suffix='.db')
+os.environ['DOCX_PROTECTION_PASSWORD'] = 'TestProtect42'
 os.environ['STORAGE_LOCAL_PATH'] = tempfile.mkdtemp()
 os.environ['SEED_DEMO_USERS'] = 'true'
 template_directory = Path(tempfile.mkdtemp())
@@ -52,6 +53,12 @@ def auth(client: TestClient, name: str = 'ivanov') -> dict[str, str]:
     response = client.post('/api/v1/auth/login', json={'external_id': name, 'password': name.capitalize()})
     assert response.status_code == 200
     return {'x-csrf-token': response.json()['csrf_token']}
+
+def assert_docx_protected(raw):
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        xml=archive.read('word/settings.xml')
+        assert b'documentProtection' in xml and b'readOnly' in xml
+        assert b'TestProtect42' not in xml
 
 
 def test_onboarding_progress_is_private_and_csrf_protected():
@@ -2478,9 +2485,15 @@ def test_locked_contract_stages_complete_reject_edits_and_unlock_in_order():
     completed=employee.post(url+f'/stages/{stage_ids[0]}/complete',headers=eh,json={'answers':first})
     assert completed.status_code==200,completed.text
     assert completed.json()['completed_stage_ids']==[stage_ids[0]]
+    with patch.object(settings,'docx_protection_password',''):
+        failed=employee.post(url+f'/generate?stage_id={stage_ids[0]}',headers=eh)
+        assert failed.status_code==503
+        after=employee.get(url,headers=eh).json()
+        assert after['status']=='DRAFT' and after['completed_stage_ids']==[stage_ids[0]]
     intermediate=employee.post(url+f'/generate?stage_id={stage_ids[0]}',headers=eh)
     assert intermediate.status_code==201,intermediate.text
     assert intermediate.json()['status']=='DRAFT'
+    assert_docx_protected(employee.get(intermediate.json()['download_url'],headers=eh).content)
     intermediate_doc=Document(io.BytesIO(employee.get(intermediate.json()['download_url'],headers=eh).content))
     assert 'LATER REGION' not in ' '.join(p.text for p in intermediate_doc.paragraphs)
     assert employee.get(url,headers=eh).json()['stage_progress'][0]['state']=='COMPLETED'
@@ -2496,10 +2509,12 @@ def test_locked_contract_stages_complete_reject_edits_and_unlock_in_order():
     assert employee.post(url+f'/stages/{stage_ids[1]}/complete',headers=eh,json={'answers':{'second':'Б'}}).status_code==200
     final_doc=employee.post(url+'/generate',headers=eh)
     assert final_doc.status_code==201 and final_doc.json()['status']=='GENERATED'
+    assert_docx_protected(employee.get(final_doc.json()['download_url'],headers=eh).content)
     assert 'LATER REGION' in ' '.join(p.text for p in Document(io.BytesIO(employee.get(final_doc.json()['download_url'],headers=eh).content)).paragraphs)
     assert employee.patch(url+'/autosave',headers=eh,json={'answers':{'second':'Б'}}).json()['status']=='GENERATED'
     repeated=employee.post(url+f'/generate?stage_id={stage_ids[0]}',headers=eh)
     assert repeated.status_code==201 and repeated.json()['status']=='GENERATED'
+    assert_docx_protected(employee.get(repeated.json()['download_url'],headers=eh).content)
     assert employee.post(url+f'/stages/{stage_ids[0]}/unlock',headers=eh,json={'reason':'Исправление данных'}).status_code in (403,404)
     unlocked=manager.post(url+f'/stages/{stage_ids[0]}/unlock',headers=mh,json={'reason':'Исправление данных'})
     assert unlocked.status_code==200,unlocked.text
@@ -2567,7 +2582,11 @@ def test_r35_product_resolver_and_unified_document_flow():
     draft=employee.post('/api/v1/contract-product-drafts',headers=employee_headers,json={'product_id':product['id']}).json(); did=draft['id']; assert draft['decision']['state']=='NEED_MORE_INFORMATION'
     common={'contractor_status':'Физическое лицо','contractor_name':'Иван Иванов','labor_signs':False,'foreign_citizen':False}
     saved=employee.patch(f'/api/v1/contract-product-drafts/{did}',headers=employee_headers,json={'common_answers':common,'selected_variant_id':variants[1]['id'],'variant_answers':{}}); assert saved.status_code==200,saved.text; assert saved.json()['selected_variant']['id']==variants[0]['id']
-    generated=employee.post(f'/api/v1/contract-product-drafts/{did}/generate',headers=employee_headers,json={}); assert generated.status_code==201,generated.text; assert generated.json()['variant_name']=='Физическое лицо'; rendered=Document(io.BytesIO(employee.get(generated.json()['download_url'],headers=employee_headers).content)); assert 'Иван Иванов' in rendered.paragraphs[0].text
+    with patch.object(settings,'docx_protection_password',''):
+        failed=employee.post(f'/api/v1/contract-product-drafts/{did}/generate',headers=employee_headers,json={})
+        assert failed.status_code==503
+        assert employee.get(f'/api/v1/contract-product-drafts/{did}',headers=employee_headers).json()['status']!='GENERATED'
+    generated=employee.post(f'/api/v1/contract-product-drafts/{did}/generate',headers=employee_headers,json={}); assert generated.status_code==201,generated.text; assert generated.json()['variant_name']=='Физическое лицо'; product_raw=employee.get(generated.json()['download_url'],headers=employee_headers).content; assert_docx_protected(product_raw); rendered=Document(io.BytesIO(product_raw)); assert 'Иван Иванов' in rendered.paragraphs[0].text
     duplicated=employee.post(f'/api/v1/contract-product-drafts/{did}/duplicate',headers=employee_headers,json={'title':'Копия тренировочного договора'})
     assert duplicated.status_code==201,duplicated.text
     copied=duplicated.json(); assert copied['id']!=did and copied['title']=='Копия тренировочного договора' and copied['status']=='DRAFT'
@@ -2577,6 +2596,7 @@ def test_r35_product_resolver_and_unified_document_flow():
     assert employee.get(f'/api/v1/contract-product-drafts/{did}',headers=employee_headers).json()['common_answers']==common
     common['contractor_status']='Индивидуальный предприниматель'; switched=employee.patch(f'/api/v1/contract-product-drafts/{did}',headers=employee_headers,json={'common_answers':common,'variant_answers':{}}); assert switched.status_code==200 and switched.json()['selected_variant']['id']==variants[1]['id']; assert switched.json()['common_answers']['contractor_name']=='Иван Иванов'
     generated_ip=employee.post(f'/api/v1/contract-product-drafts/{did}/generate',headers=employee_headers,json={}); assert generated_ip.status_code==201,generated_ip.text; assert generated_ip.json()['variant_name']=='Индивидуальный предприниматель' and generated_ip.json()['generation_number']==2
+    assert_docx_protected(employee.get(generated_ip.json()['download_url'],headers=employee_headers).content)
     restored=employee.get(f'/api/v1/contract-product-drafts/{did}',headers=employee_headers); assert restored.status_code==200 and restored.json()['selected_variant']['id']==variants[1]['id']
     assert len(restored.json()['generated_documents'])==2
     next_version=manager.post(f"/api/v1/contract-products/{product['id']}/versions",headers=headers); assert next_version.status_code==201 and next_version.json()['version_number']==2
@@ -3281,3 +3301,22 @@ def test_contract_administration_lists_full_sequence_and_retains_unlock():
     assert unlocked.status_code==200,unlocked.text
     assert manager.get(f"/api/v1/admin/contracts/{created['id']}",headers=mh).json()['stages'][0]['state']=='UNLOCKED'
     assert employee.get(path,headers=eh).json()['answers']['admin_answer_1']=='Первый'
+
+
+def test_template_rename_checks_permissions_and_preserves_versions():
+    owner=TestClient(app);headers=auth(owner);template=create_platform_template(owner,headers,'RENAME_TEMPLATE_CHECK')
+    before=owner.get(f"/api/v1/document-templates/{template['id']}/versions",headers=headers).json()
+    endpoint=f"/api/v1/document-templates/{template['id']}"
+    assert owner.patch(endpoint,headers=headers,json={'name':'  '}).status_code==422
+    renamed=owner.patch(endpoint,headers=headers,json={'name':'  Новое название  '})
+    assert renamed.status_code==200 and renamed.json()['name']=='Новое название'
+    assert owner.get(endpoint,headers=headers).json()['name']=='Новое название'
+    assert owner.get(endpoint+'/versions',headers=headers).json()==before
+    employee=TestClient(app);eh=auth(employee,'petrova')
+    with SessionLocal() as session:
+        user=session.query(User).filter_by(external_id='petrova').one();old=user.roles;user.roles=['employee'];session.commit()
+    try:
+        assert employee.patch(endpoint,headers=eh,json={'name':'Другое название'}).status_code==403
+    finally:
+        with SessionLocal() as session:
+            session.query(User).filter_by(external_id='petrova').one().roles=old;session.commit()

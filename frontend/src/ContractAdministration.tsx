@@ -4,7 +4,7 @@ import './contract-administration.css';
 type Api = (path: string, options?: any) => Promise<any>;
 type Tab = 'contracts' | 'users' | 'events';
 const label: Record<string, string> = { DRAFT: 'Черновик', READY: 'Готов к формированию', GENERATED: 'DOCX сформирован', ARCHIVED: 'В архиве', COMPLETED: 'Завершён', NOT_CONNECTED: 'Не подключён', AUTHORIZED: 'Разрешён', AVAILABLE: 'Доступен для заполнения', UNLOCKED: 'Разблокирован для исправления', IN_PROGRESS: 'Заполняется', NOT_STARTED: 'Ожидает предыдущего этапа', AUTHORIZED_EVENT: 'Этап разрешён', UNLOCKED_EVENT: 'Этап разблокирован', COMPLETED_EVENT: 'Этап завершён' };
-const date = (value?: string) => value ? new Date(value).toLocaleString('ru-RU') : '—';
+const date = (value?: string) => value ? new Date(value).toLocaleString('ru-RU', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', '') : '—';
 const params = (values: Record<string, string | number>) => '?' + new URLSearchParams(Object.entries(values).filter(([, value]) => value !== '').map(([key, value]) => [key, String(value)])).toString();
 
 export function ContractAdministration({ api }: { api: Api }) {

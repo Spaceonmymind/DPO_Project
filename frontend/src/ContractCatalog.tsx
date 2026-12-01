@@ -364,6 +364,7 @@ export function ContractCatalog({ api, go, manager = false }: { api: Api; go?: (
             <span>Заполните вопросы. Изменения сохраняются автоматически.</span>
           </div>
         </header>
+        <div className="questionnaire-content">
         <section className="questionnaire-progress" data-tour="q-progress" aria-label="Прогресс заполнения">
           <div><b>{review ? "Проверка ответов" : `Раздел ${stepIndex + 1} из ${steps.length}: ${currentStep?.name || "Анкета"}`}</b><span>{progress}% заполнено</span></div>
           <progress max="100" value={progress}>{progress}%</progress>
@@ -438,6 +439,7 @@ export function ContractCatalog({ api, go, manager = false }: { api: Api; go?: (
             </a>
           )}
         </form>
+        </div>
       </div>
     );
   return (

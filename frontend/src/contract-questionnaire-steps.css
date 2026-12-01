@@ -41,3 +41,9 @@
 .document-dialog{display:grid;gap:12px;width:min(440px,100%);padding:24px;border:1px solid #d8e6e1;border-radius:16px;background:#fff;box-shadow:0 20px 60px #10261b33}
 .document-dialog h2{margin:0;font-size:20px}.document-dialog label{font-weight:700}.document-dialog input{width:100%;min-height:42px;padding:8px 10px;border:1px solid #b9ccc4;border-radius:8px}.document-dialog .form-actions{margin-top:6px}
 @media(max-width:720px){.question-hint-popup{left:auto;right:0}.document-dialog .form-actions{flex-direction:row}}
+/* The progress, notices and form share the form's existing width limit. */
+.contract-questionnaire .questionnaire-content{width:100%;max-width:760px;min-width:0}
+.contract-questionnaire .questionnaire-content .dynamic-form{width:100%;min-width:0}
+.contract-questionnaire .questionnaire-content .dynamic-form>fieldset{min-width:0}
+.contract-questionnaire .questionnaire-content .platform-error{max-width:100%;overflow-wrap:anywhere}
+.contract-questionnaire .questionnaire-content .dynamic-form>fieldset{width:100%;margin-inline:0}
